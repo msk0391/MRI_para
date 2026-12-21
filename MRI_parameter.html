@@ -1,0 +1,978 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MRI SNR & Scan Time 概算シミュレーター</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      --bg-app: #f4f7f9;
+      --bg-card: #ffffff;
+      --text-main: #0f172a;
+      --text-sub: #475569;
+      --border-soft: #cbd5e1;
+      --accent: #0f766e;
+      --accent-soft: #f0fdfa;
+    }
+
+    body {
+      font-family: "Inter", "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif;
+      background-color: var(--bg-app);
+      color: var(--text-main);
+      margin: 0;
+    }
+
+    /* スライダーの視認性向上 */
+    input[type="range"] {
+      accent-color: #0f766e;
+      cursor: pointer;
+    }
+
+    /* スクロールバーの微調整 */
+    .thin-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .thin-scroll::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="min-h-screen antialiased">
+  <!-- ヘッダー -->
+  <header class="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-teal-700 text-white flex items-center justify-center shadow-sm">
+          <!-- MRIコイル風SVGアイコン -->
+          <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="9" />
+            <circle cx="12" cy="12" r="4.5" />
+            <path d="M12 3v3M12 18v3M3 12h3M18 12h3" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-lg sm:text-xl font-bold tracking-tight text-slate-900">
+            MRI SNR &amp; Scan Time 概算シミュレーター
+          </h1>
+          <p class="text-xs text-slate-500">
+            ベースライン（100%）に対する相対変化率・トレードオフ可視化・高速化提案
+          </p>
+        </div>
+      </div>
+
+      <!-- アクションボタン群 -->
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="btn-reset" type="button"
+          class="px-3 py-2 text-xs sm:text-sm font-medium rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 active:scale-[0.99] transition">
+          基準に戻す
+        </button>
+        <button id="btn-copy-md" type="button"
+          class="px-3 py-2 text-xs sm:text-sm font-medium rounded-lg border border-teal-700 bg-white text-teal-700 hover:bg-teal-50 active:scale-[0.99] transition">
+          Markdownコピー
+        </button>
+        <button id="btn-copy-txt" type="button"
+          class="px-3 py-2 text-xs sm:text-sm font-medium rounded-lg bg-teal-700 text-white hover:bg-teal-800 active:scale-[0.99] transition shadow-sm">
+          テキストコピー
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- コピー通知トースト -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden max-w-sm rounded-xl bg-slate-900 text-white px-4 py-3 text-sm shadow-lg">
+    クリップボードにコピーしました。
+  </div>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+    <!-- プリセットバー -->
+    <section class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-500 mr-1">プリセット:</span>
+          <button data-preset="brain_t2" type="button"
+            class="preset-btn px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:border-teal-600 hover:text-teal-700 transition">
+            頭部 T2WI
+          </button>
+          <button data-preset="knee_3d" type="button"
+            class="preset-btn px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:border-teal-600 hover:text-teal-700 transition">
+            膝 3D
+          </button>
+          <button data-preset="abd_fast" type="button"
+            class="preset-btn px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:border-teal-600 hover:text-teal-700 transition">
+            腹部 高速化
+          </button>
+          <button data-preset="spine_sag" type="button"
+            class="preset-btn px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:border-teal-600 hover:text-teal-700 transition">
+            脊椎 矢状断
+          </button>
+        </div>
+
+        <!-- T1飽和補正＆rBW連動オプション -->
+        <div class="flex flex-wrap items-center gap-3 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200">
+          <label class="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+            <input id="opt-t1-corr" type="checkbox" class="rounded border-slate-300 text-teal-700 focus:ring-teal-600" />
+            <span>T1飽和簡易補正 (1 - e^(-TR/T1))</span>
+          </label>
+          <div id="t1-control" class="flex items-center gap-2 opacity-50 pointer-events-none transition">
+            <span class="text-xs text-slate-500">T1:</span>
+            <input id="input-t1" type="range" min="300" max="2500" step="50" value="1000" class="w-24" />
+            <span id="val-t1" class="text-xs font-mono font-semibold text-slate-800 w-14 text-right">1000ms</span>
+          </div>
+          <label class="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer border-l border-slate-200 pl-3">
+            <input id="opt-rbw-tr" type="checkbox" checked class="rounded border-slate-300 text-teal-700 focus:ring-teal-600" />
+            <span>rBW→最小TE/TR短縮目安を反映</span>
+          </label>
+        </div>
+
+        <!-- 化学シフト変位（CSD）目安オプション -->
+        <div class="flex flex-wrap items-center gap-3 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200">
+          <span class="text-xs font-semibold text-slate-700">CSD目安:</span>
+          <label class="inline-flex items-center gap-1.5 text-xs text-slate-600">
+            <span>B0</span>
+            <select id="csd-b0" class="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-mono text-slate-800">
+              <option value="1.5" selected>1.5T</option>
+              <option value="3.0">3.0T</option>
+            </select>
+          </label>
+          <label class="inline-flex items-center gap-1.5 text-xs text-slate-600">
+            <span>基準シフト</span>
+            <input id="csd-base-px" type="number" min="0.2" max="10" step="0.1" value="1.5"
+              class="w-16 rounded-md border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-slate-800" />
+            <span>px</span>
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <!-- KPIサマリー（相対変化率・ゲージ） -->
+    <section class="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <!-- SNR変化率 -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">SNR 相対変化率</span>
+          <span id="badge-snr" class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-slate-100 text-slate-700">基準 100%</span>
+        </div>
+        <div class="mt-2 flex items-baseline gap-2">
+          <span id="kpi-snr-pct" class="text-3xl font-bold font-mono text-slate-900">0.0%</span>
+          <span id="kpi-snr-ratio" class="text-sm font-mono text-slate-500">(1.00×)</span>
+        </div>
+        <div class="mt-3">
+          <div class="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden">
+            <div id="bar-snr" class="h-full rounded-full bg-teal-600 transition-all duration-300" style="width: 66.6%;"></div>
+          </div>
+          <div class="mt-1 flex justify-between text-[11px] text-slate-400 font-mono">
+            <span>0%</span><span>100% (基準)</span><span>150%+</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 撮影時間変化率 -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">撮影時間 相対変化率</span>
+          <span id="badge-time" class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-slate-100 text-slate-700">基準 100%</span>
+        </div>
+        <div class="mt-2 flex items-baseline gap-2">
+          <span id="kpi-time-pct" class="text-3xl font-bold font-mono text-slate-900">0.0%</span>
+          <span id="kpi-time-ratio" class="text-sm font-mono text-slate-500">(1.00×)</span>
+        </div>
+        <div class="mt-3">
+          <div class="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden">
+            <div id="bar-time" class="h-full rounded-full bg-slate-700 transition-all duration-300" style="width: 50%;"></div>
+          </div>
+          <div class="mt-1 flex justify-between text-[11px] text-slate-400 font-mono">
+            <span>0%</span><span>100% (基準)</span><span>200%+</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- SNR効率（SNR / sqrt(Time) 簡易指標） -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">SNR効率 (SNR/√T_scan)</span>
+          <span id="badge-eff" class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-teal-50 text-teal-800">基準 100%</span>
+        </div>
+        <div class="mt-2 flex items-baseline gap-2">
+          <span id="kpi-eff-pct" class="text-3xl font-bold font-mono text-teal-800">0.0%</span>
+          <span id="kpi-eff-ratio" class="text-sm font-mono text-slate-500">(1.00×)</span>
+        </div>
+        <div class="mt-2 flex items-center justify-between text-xs font-mono text-slate-500">
+          <span id="kpi-voxel-pct">Voxel: 0.0%</span>
+          <span id="kpi-csd-summary">CSD: 1.5px (1.5T)</span>
+        </div>
+        <p id="kpi-summary-note" class="mt-2 text-xs text-slate-600 leading-relaxed">
+          ベースラインと同一条件です。
+        </p>
+      </div>
+    </section>
+
+    <!-- メインエリア：パラメータ比較 & 可視化 -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <!-- 左：ベースライン vs 調整後パラメータ -->
+      <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">パラメータ比較（基準 vs 調整後）</h2>
+            <p class="text-xs text-slate-500">左列がベースライン、右列が変更後の設定値です。</p>
+          </div>
+          <button id="btn-sync-base" type="button"
+            class="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 transition">
+            調整後を基準にコピー
+          </button>
+        </div>
+
+        <div class="overflow-x-auto thin-scroll">
+          <table class="w-full text-sm border-collapse min-w-[540px]">
+            <thead>
+              <tr class="text-left text-xs font-semibold text-slate-500 border-b border-slate-200">
+                <th class="py-2 pr-3">パラメータ</th>
+                <th class="py-2 px-2 w-28">基準 (Base)</th>
+                <th class="py-2 px-2 w-28">調整後 (Mod)</th>
+                <th class="py-2 pl-2 text-right w-24">比 (Mod/Base)</th>
+              </tr>
+            </thead>
+            <tbody id="param-table-body" class="divide-y divide-slate-100">
+              <!-- JSで動的生成 -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 右：可視化チャート（Canvas自前描画） -->
+      <div class="lg:col-span-5 space-y-6">
+        <!-- 比較バー＆レーダー切替カード -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-base font-bold text-slate-900">トレードオフ可視化</h2>
+            <div class="inline-flex rounded-lg bg-slate-100 p-0.5 text-xs">
+              <button id="tab-bar" type="button" class="chart-tab px-2.5 py-1 rounded-md bg-white text-slate-900 font-semibold shadow-sm">
+                指標比較
+              </button>
+              <button id="tab-radar" type="button" class="chart-tab px-2.5 py-1 rounded-md text-slate-600 font-medium">
+                レーダー
+              </button>
+            </div>
+          </div>
+          <div class="relative w-full h-64">
+            <canvas id="tradeoff-canvas" class="w-full h-full block"></canvas>
+          </div>
+          <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 border-t border-slate-100 pt-3">
+            <span class="inline-flex items-center gap-1.5">
+              <span class="w-3 h-3 rounded-sm bg-slate-300 inline-block"></span>基準 (100%)
+            </span>
+            <span class="inline-flex items-center gap-1.5">
+              <span class="w-3 h-3 rounded-sm bg-teal-600 inline-block"></span>調整後
+            </span>
+          </div>
+        </div>
+
+        <!-- 算出内訳カード -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-sm font-bold text-slate-900">概算ファクター内訳</h3>
+            <div class="flex items-center gap-2 text-[11px]">
+              <label for="f-t1-mode" class="text-slate-500 font-medium">f(T1)式:</label>
+              <select id="f-t1-mode" class="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-slate-800">
+                <option value="se" selected>SE/FSE: 1-e^(-TR/T1)</option>
+                <option value="gre">GRE: Ernst角</option>
+              </select>
+              <label class="inline-flex items-center gap-1 text-slate-600">
+                <span>α:</span>
+                <input id="input-alpha" type="number" min="5" max="120" step="5" value="30"
+                  class="w-12 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-slate-800" />
+                <span>°</span>
+              </label>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
+              <div class="text-slate-500">Voxel体積比</div>
+              <div id="factor-voxel" class="text-base font-mono font-bold text-slate-900 mt-0.5">1.00×</div>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
+              <div class="text-slate-500">rBW SNR比 (1/√BW)</div>
+              <div id="factor-bw" class="text-base font-mono font-bold text-slate-900 mt-0.5">1.00×</div>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
+              <div class="text-slate-500">rBW TR短縮目安</div>
+              <div id="factor-rbw-tr" class="text-base font-mono font-bold text-slate-900 mt-0.5">1.00×</div>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
+              <div class="text-slate-500">PI (g-factor×√R)比</div>
+              <div id="factor-pi" class="text-base font-mono font-bold text-slate-900 mt-0.5">1.00×</div>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
+              <div class="text-slate-500">f(T1) 飽和補正比</div>
+              <div id="factor-t1" class="text-base font-mono font-bold text-slate-900 mt-0.5">1.00×</div>
+              <div id="factor-t1-detail" class="text-[10px] font-mono text-slate-500 mt-0.5 truncate">SE: OFF</div>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
+              <div class="text-slate-500">Chem-Shift比 (CSD)</div>
+              <div id="factor-cs" class="text-base font-mono font-bold text-slate-900 mt-0.5">1.00×</div>
+              <div id="factor-cs-detail" class="text-[10px] font-mono text-slate-500 mt-0.5 truncate">1.5→1.5px (220Hz)</div>
+            </div>
+            <div class="p-3 rounded-xl bg-teal-50/70 border border-teal-100">
+              <div class="text-teal-900 font-semibold">SNR効率比 (SNR/√T)</div>
+              <div id="factor-eff" class="text-base font-mono font-bold text-teal-900 mt-0.5">1.00×</div>
+              <div id="factor-eff-detail" class="text-[10px] font-mono text-teal-800 mt-0.5 truncate">基準 100% 対比</div>
+            </div>
+            <div class="col-span-2 sm:col-span-3 p-3 rounded-xl bg-teal-50/60 border border-teal-100 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div class="text-teal-900 font-semibold">Tacq（実撮像時間目安）比 &amp; √(Tacq比)</div>
+                <div id="factor-tacq-detail" class="text-[11px] font-mono text-teal-800">Base: - / Mod: -</div>
+              </div>
+              <div id="factor-tacq" class="text-base font-mono font-bold text-teal-900">1.00× (√1.00×)</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SNRを担保しながら高速化する提案 -->
+    <section class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+        <div>
+          <h2 class="text-base font-bold text-slate-900">SNRを担保しながら高速化する提案</h2>
+          <p class="text-xs text-slate-500">
+            現在の変化率・目標短縮率に応じて、実践的な調整案を提示します。
+          </p>
+        </div>
+        <div class="flex items-center gap-2 text-xs">
+          <label for="target-speedup" class="text-slate-600 font-medium">目標短縮率:</label>
+          <select id="target-speedup" class="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-slate-800 font-mono">
+            <option value="15">-15%</option>
+            <option value="25" selected>-25%</option>
+            <option value="35">-35%</option>
+            <option value="50">-50%</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="suggestions-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <!-- JSでカード生成 -->
+      </div>
+    </section>
+
+    <!-- 計算理論・数式リファレンス -->
+    <section class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+        <div>
+          <h2 class="text-base font-bold text-slate-900">計算理論・数式リファレンス</h2>
+          <p class="text-xs text-slate-500">本シミュレーターが参照している古典的MRI物理モデルと簡略化前提</p>
+        </div>
+        <span class="px-2.5 py-1 text-[11px] font-mono rounded-full bg-slate-100 text-slate-700">教育・プロトコル検討用</span>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs text-slate-700 leading-relaxed">
+        <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-1.5">
+          <h3 class="font-bold text-slate-900">1. 古典的SNR比例則</h3>
+          <p class="font-mono text-[11px] bg-white border border-slate-200 rounded-lg p-2 text-slate-900">
+            SNR ∝ (Δx·Δy·Δz) · √(NSA · Tacq) / (g · √R) · f(T1)
+          </p>
+          <p>
+            ボクセル体積（FOV/Matrix × Slice厚）に比例し、<strong>Tacq</strong>（実撮像時間・加算寄与）の平方根と <strong>f(T1)</strong>（T1飽和/信号係数）で重み付けされます。受信帯域幅（rBW）に対しては <strong>1/√(rBW_ratio)</strong> で寄与します。
+          </p>
+        </div>
+
+        <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-1.5">
+          <h3 class="font-bold text-slate-900">2. Tacq（実撮像時間）と撮影時間の基本式</h3>
+          <p class="font-mono text-[11px] bg-white border border-slate-200 rounded-lg p-2 text-slate-900">
+            Tacq ≈ (TR_eff · N_pe · NSA) / (ETL · R_parallel)
+          </p>
+          <p>
+            <strong>Tacq</strong> は実際に k空間データを収集する時間目安です。rBWを広げると最小TEとエコースペースが短縮し、TR律速シーケンスでは <strong>TR_eff</strong> がわずかに下がる余地があります（本ツールでは上限±12%程度の目安として反映）。
+          </p>
+        </div>
+
+        <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-1.5">
+          <h3 class="font-bold text-slate-900">3. f(T1) 代表式（SE/FSE &amp; GRE Ernst角）</h3>
+          <div class="font-mono text-[11px] bg-white border border-slate-200 rounded-lg p-2 text-slate-900 space-y-1">
+            <div>SE/FSE: f(T1) = 1 - exp(-TR / T1)</div>
+            <div>GRE (E1 = exp(-TR / T1)): f(T1) = ((1 - E1)·sin(α)) / (1 - E1·cos(α))</div>
+          </div>
+          <p>
+            TR短縮時の縦磁化回復不足（飽和）を補正します。GREではフリップ角 α と E1 から定常状態信号の相対比を算出します。
+          </p>
+        </div>
+
+        <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-1.5">
+          <h3 class="font-bold text-slate-900">4. 並列撮像・rBWトレードオフと簡略化点</h3>
+          <p class="font-mono text-[11px] bg-white border border-slate-200 rounded-lg p-2 text-slate-900">
+            SNR_PI = SNR_0 / (g(R) · √R),  g(R) ≈ 1 + 0.08·(R - 1)^1.45
+          </p>
+          <ul class="list-disc pl-4 space-y-1">
+            <li><strong>rBWトレードオフ</strong>: 拡大でSNR↓・ケミカルシフト↓・最小TE短縮。縮小でSNR↑・アーチファクト↑。</li>
+            <li><strong>SNR効率</strong>: η_SNR = SNR / √T_scan（基準100%比で時間あたりのSNR獲得効率を評価）。</li>
+            <li><strong>未反映要素</strong>: T2/T2*減衰、SAR/RF制限、脂肪抑制・同期オーバーヘッド、CS/DLR等の非線形再構成。</li>
+          </ul>
+        </div>
+
+        <div class="md:col-span-2 rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-1.5">
+          <h3 class="font-bold text-slate-900">5. 化学シフト変位（CSD）目安の計算式</h3>
+          <p class="font-mono text-[11px] bg-white border border-slate-200 rounded-lg p-2 text-slate-900">
+            Δf_fat-water ≈ 3.5 ppm × γ_H · B0 (1.5Tで約220 Hz, 3.0Tで約440 Hz)  |  CSD_mod = CSD_base × (rBW_base / rBW_mod)
+          </p>
+          <p>
+            受信バンド幅（rBW）を広げると1ピクセルあたりの周波数幅が広がるため、脂肪-水間の画素変位（CSD）は <strong>rBW_base / rBW_mod</strong> 倍に縮小します。実機の画素BW（Hz/pixel）が分かっている場合は、基準シフトにその目安を入力して相対変化を確認できます。
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 免責・注記 -->
+    <footer class="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 text-xs text-amber-950 leading-relaxed">
+      <div class="font-bold flex items-center gap-1.5 mb-1">
+        <svg class="w-4 h-4 text-amber-700 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+        </svg>
+        <span>免責・モデルに関する注記</span>
+      </div>
+      <p>
+        本ツールは<strong>教育・プロトコル検討用の概算モデル</strong>です。実機ベンダーのパルスシーケンス仕様、受信コイルの感度分布・g-factor、
+        2D/3Dの位相エンコード方式、脂肪抑制・ナビゲータ・呼吸同期のオーバーヘッド、SAR/RF制限、およびAIデノイズ（DLR）の実際のノイズ低減効果は反映されません。
+        臨床撮像への適用時は必ず実機ファントムおよび安全基準をご確認ください。
+      </p>
+    </footer>
+  </main>
+
+  <script>
+    /**
+     * MRI SNR & Scan Time 概算シミュレーター
+     * 外部ライブラリ非依存・単一ファイル実装
+     */
+
+    // パラメータ定義
+    const PARAM_DEFS = [
+      { key: "fovX", label: "FOV Freq (mm)", min: 80, max: 500, step: 5, unit: "mm" },
+      { key: "fovY", label: "FOV Phase (mm)", min: 80, max: 500, step: 5, unit: "mm" },
+      { key: "slice", label: "スライス厚 (mm)", min: 0.5, max: 15, step: 0.5, unit: "mm" },
+      { key: "matFreq", label: "Matrix Freq", min: 64, max: 1024, step: 16, unit: "" },
+      { key: "matPhase", label: "Matrix Phase", min: 64, max: 1024, step: 16, unit: "" },
+      { key: "nex", label: "NEX / NSA", min: 0.5, max: 16, step: 0.5, unit: "" },
+      { key: "tr", label: "TR (ms)", min: 10, max: 12000, step: 50, unit: "ms" },
+      { key: "etl", label: "ETL / Turbo Factor", min: 1, max: 256, step: 1, unit: "" },
+      { key: "piR", label: "Parallel Imaging (R)", min: 1, max: 8, step: 0.5, unit: "×" },
+      { key: "bwFactor", label: "受信BW倍率 (rBW)", min: 0.5, max: 2.5, step: 0.05, unit: "×" }
+    ];
+
+    // プリセット定義
+    const PRESETS = {
+      brain_t2: {
+        name: "頭部 T2WI",
+        base: { fovX: 220, fovY: 200, slice: 4.0, matFreq: 320, matPhase: 256, nex: 2, tr: 4000, etl: 16, piR: 1, bwFactor: 1.0 },
+        mod:  { fovX: 220, fovY: 200, slice: 4.0, matFreq: 320, matPhase: 256, nex: 2, tr: 4000, etl: 20, piR: 2, bwFactor: 1.0 }
+      },
+      knee_3d: {
+        name: "膝 3D",
+        base: { fovX: 160, fovY: 160, slice: 1.0, matFreq: 256, matPhase: 256, nex: 1, tr: 1200, etl: 48, piR: 2, bwFactor: 1.0 },
+        mod:  { fovX: 160, fovY: 160, slice: 1.2, matFreq: 256, matPhase: 224, nex: 1, tr: 1200, etl: 56, piR: 3, bwFactor: 1.0 }
+      },
+      abd_fast: {
+        name: "腹部 高速化",
+        base: { fovX: 380, fovY: 300, slice: 6.0, matFreq: 320, matPhase: 224, nex: 2, tr: 3500, etl: 24, piR: 2, bwFactor: 1.2 },
+        mod:  { fovX: 380, fovY: 320, slice: 7.0, matFreq: 288, matPhase: 192, nex: 1, tr: 3000, etl: 32, piR: 3, bwFactor: 1.2 }
+      },
+      spine_sag: {
+        name: "脊椎 矢状断",
+        base: { fovX: 300, fovY: 300, slice: 3.5, matFreq: 384, matPhase: 288, nex: 2, tr: 3600, etl: 18, piR: 1, bwFactor: 1.0 },
+        mod:  { fovX: 300, fovY: 300, slice: 4.0, matFreq: 352, matPhase: 256, nex: 2, tr: 3600, etl: 22, piR: 2, bwFactor: 1.0 }
+      }
+    };
+
+    // アプリケーション状態
+    const state = {
+      base: { ...PRESETS.brain_t2.base },
+      mod: { ...PRESETS.brain_t2.mod },
+      t1Corr: false,
+      t1Ms: 1000,
+      fT1Mode: "se", // "se" | "gre"
+      alphaDeg: 30,
+      rbwTrAssist: true,
+      csdB0: 1.5, // 1.5T | 3.0T
+      csdBasePx: 1.5,
+      chartMode: "bar", // "bar" | "radar"
+      targetSpeedup: 25
+    };
+
+    /**
+     * Parallel Imaging g-factorの簡易モデル
+     * R=1で1.0、Rが増えるほど非線形に増加
+     */
+    function estimateGFactor(r) {
+      if (r <= 1) return 1.0;
+      return 1.0 + 0.08 * Math.pow(r - 1, 1.45);
+    }
+
+    /**
+     * f(T1) 信号係数（SE/FSE または GRE Ernst角モデル）
+     */
+    function computeFT1(trMs, t1Ms, mode, alphaDeg) {
+      const safeTr = Math.max(1, trMs);
+      const safeT1 = Math.max(1, t1Ms);
+      const e1 = Math.exp(-safeTr / safeT1);
+
+      if (mode === "gre") {
+        const rad = (Math.max(1, Math.min(180, alphaDeg)) * Math.PI) / 180;
+        const denom = 1 - e1 * Math.cos(rad);
+        return denom !== 0 ? ((1 - e1) * Math.sin(rad)) / denom : 1;
+      }
+      return 1 - e1;
+    }
+
+    /**
+     * 単一プロトコルのSNR相対スコア（基準比計算用）と時間スコアを算出
+     */
+    function computeMetrics(base, mod, options) {
+      const safeDiv = (a, b) => (b && b > 0 ? a / b : 1);
+
+      // 1. Voxel体積比
+      const voxBase = (base.fovX * base.fovY * base.slice) / (base.matFreq * base.matPhase);
+      const voxMod  = (mod.fovX * mod.fovY * mod.slice) / (mod.matFreq * mod.matPhase);
+      const voxelRatio = safeDiv(voxMod, voxBase);
+
+      // 2. BW依存係数（BWが高いほどリードアウト時間が短くSNRは 1/sqrt(BW) に比例）
+      const bwRatio = Math.sqrt(safeDiv(base.bwFactor, mod.bwFactor));
+      const chemShiftRatio = safeDiv(base.bwFactor, mod.bwFactor);
+      const fatWaterHz = 3.5 * 42.577 * (options.csdB0 || 1.5);
+      const csdBasePx = Math.max(0.05, options.csdBasePx || 1.5);
+      const csdModPx = csdBasePx * chemShiftRatio;
+      const rbwTrRatio = options.rbwTrAssist
+        ? Math.max(0.88, Math.min(1.12, Math.pow(rbwRel, -0.14)))
+        : 1.0;
+
+      // 3. 加算回数 NEX
+      const nexRatio = Math.sqrt(safeDiv(mod.nex, base.nex));
+
+      // 4. Parallel Imaging ペナルティ: 1 / (g * sqrt(R))
+      const gBase = estimateGFactor(base.piR);
+      const gMod  = estimateGFactor(mod.piR);
+      const piBase = gBase * Math.sqrt(Math.max(1, base.piR));
+      const piMod  = gMod * Math.sqrt(Math.max(1, mod.piR));
+      const piRatio = safeDiv(piBase, piMod);
+
+      // 5. f(T1) 飽和簡易補正（任意）
+      let t1Ratio = 1.0;
+      let fT1Base = 1.0;
+      let fT1Mod = 1.0;
+      if (options.t1Corr && options.t1Ms > 0) {
+        fT1Base = computeFT1(base.tr, options.t1Ms, options.fT1Mode, options.alphaDeg);
+        fT1Mod  = computeFT1(mod.tr, options.t1Ms, options.fT1Mode, options.alphaDeg);
+        t1Ratio = safeDiv(fT1Mod, fT1Base);
+      }
+
+      // 6. Tacq（実撮像時間目安・ms換算）と撮影時間比
+      const tacqBaseMs = (base.tr * base.matPhase * base.nex) / (Math.max(1, base.etl) * Math.max(1, base.piR));
+      const tacqModMs  = ((mod.tr * rbwTrRatio) * mod.matPhase * mod.nex) / (Math.max(1, mod.etl) * Math.max(1, mod.piR));
+      const tacqRatio = safeDiv(tacqModMs, tacqBaseMs);
+      const tacqSqrtRatio = Math.sqrt(Math.max(0.01, tacqRatio));
+      const timeRatio = tacqRatio;
+
+      // 総合SNR比（Voxel × rBW_SNR × NEX_sqrt × PI × f(T1)）
+      const snrRatio = voxelRatio * bwRatio * nexRatio * piRatio * t1Ratio;
+
+      // 時間効率指数 (SNR / sqrt(Tacq比))
+      const effRatio = safeDiv(snrRatio, tacqSqrtRatio);
+
+      return {
+        snrRatio,
+        snrPct: (snrRatio - 1) * 100,
+        timeRatio,
+        timePct: (timeRatio - 1) * 100,
+        effRatio,
+        effPct: (effRatio - 1) * 100,
+        voxelRatio,
+        bwRatio,
+        rbwTrRatio,
+        chemShiftRatio,
+        fatWaterHz,
+        csdBasePx,
+        csdModPx,
+        piRatio,
+        t1Ratio,
+        fT1Base,
+        fT1Mod,
+        tacqBaseMs,
+        tacqModMs,
+        tacqRatio,
+        tacqSqrtRatio
+      };
+    }
+
+    /**
+      if (mod.bwFactor > 1.05) {
+        cards.push({
+          tag: "rBW最適化",
+          tagClass: "bg-indigo-50 text-indigo-800 border-indigo-200",
+          title: "受信BW（rBW）を縮小してSNRを回復",
+          desc: `現在のrBW倍率 ${mod.bwFactor.toFixed(2)}× を基準（1.0×）側へ戻すとSNRが改善します。ケミカルシフト増加やTE延長とのバランスを確認してください。`,
+          impact: "SNR +5〜20% / Chem-Shift増加"
+        });
+      } else if (mod.bwFactor < 0.9 && metrics.snrPct > 10) {
+        cards.push({
+          tag: "rBW活用",
+          tagClass: "bg-sky-50 text-sky-800 border-sky-200",
+          title: "余剰SNRをrBW微増へ配分（最小TE短縮・アーチファクト低減）",
+          desc: `rBWをやや広げるとケミカルシフトやブラーを抑えつつ、TR律速シーケンスではわずかな短縮余地も得られます。`,
+          impact: "最小TE短縮 / SNR一部消費"
+        });
+      }
+
+      if (mod.nex >= 2) {
+        cards.push({
+          tag: "高速化＋補完",
+          tagClass: "bg-teal-50 text-teal-800 border-teal-200",
+          title: "NEX削減（例: 2→1）＋ AI Denoising / PI検討",
+          desc: `NEXを半減すると撮影時間は約50%短縮されますがSNRは√0.5（約-29%）低下します。DLR（深層学習再建）や2D/3Dノイズ低減と併用すると実効画質を保ちやすいです。`,
+          impact: "時間 -50% / SNR -29% (素の計算)"
+        });
+      }
+
+      if (mod.etl < 32) {
+        cards.push({
+          tag: "SNR維持に有利",
+          tagClass: "bg-emerald-50 text-emerald-800 border-emerald-200",
+          title: "ETL / Turbo Factor 増加（例: +20〜30%）",
+          desc: `1ショットあたりのエコー数を増やすと、SNRペナルティを最小限に抑えつつ撮影時間を短縮できます。ただしT2ブラーやSAR上昇に注意が必要です。`,
+          impact: "時間 -15〜25% / SNR ほぼ維持"
+        });
+      }
+
+      if (mod.piR < 3) {
+        cards.push({
+          tag: "コイル依存",
+          tagClass: "bg-sky-50 text-sky-800 border-sky-200",
+          title: "Parallel Imaging (R) 増加＋高chコイル活用",
+          desc: `Rを1段階上げると短縮できますが、g-factor増大によりSNRは低下します。多チャンネルコイルやCAIPIRINHA系撮像法が有効です。`,
+          impact: "時間 -20〜35% / SNR -10〜25%"
+        });
+      }
+
+      if (mod.bwFactor > 1.0) {
+        cards.push({
+          tag: "信号改善",
+          tagClass: "bg-indigo-50 text-indigo-800 border-indigo-200",
+          title: "Readout Bandwidth 微減（1.0方向へ戻す）",
+          desc: `受信帯域幅を狭めるとSNRが向上します。ケミカルシフトアーチファクトやTE延長とのバランスを確認してください。`,
+          impact: "SNR +5〜15% / 時間 ±0%"
+        });
+      }
+
+      if (currentReduction < targetSpeedup) {
+        cards.push({
+          tag: "目標未達",
+          tagClass: "bg-amber-50 text-amber-900 border-amber-200",
+          title: `Phase Matrix削減（-${Math.max(10, Math.round(targetSpeedup - currentReduction))}%目安）`,
+          desc: `目標の-${targetSpeedup}%短縮に対し現在は ${timePct.toFixed(1)}% です。Phase方向マトリクスを間引くか、Phase FOVを縮小して短縮幅を稼ぎます。`,
+          impact: "時間短縮 / 空間分解能低下"
+        });
+      }
+
+      if (cards.length === 0) {
+        cards.push({
+          tag: "バランス良好",
+          tagClass: "bg-teal-50 text-teal-800 border-teal-200",
+          title: "現在の調整は目標バランスを満たしています",
+          desc: `SNR変化率 ${snrPct >= 0 ? "+" : ""}${snrPct.toFixed(1)}%、時間変化率 ${timePct >= 0 ? "+" : ""}${timePct.toFixed(1)}% です。実機でのコントラスト・アーチファクト確認へ進めます。`,
+          impact: "そのまま検証推奨"
+        });
+      }
+
+      return cards;
+    }
+
+    /**
+     * パラメータテーブル描画
+     */
+    function renderParamTable() {
+      const tbody = document.getElementById("param-table-body");
+      tbody.innerHTML = "";
+
+      for (const def of PARAM_DEFS) {
+        const bVal = state.base[def.key];
+        const mVal = state.mod[def.key];
+        const ratio = bVal > 0 ? mVal / bVal : 1;
+        const diffClass =
+          Math.abs(ratio - 1) < 0.001
+            ? "text-slate-400"
+            : ratio > 1
+            ? "text-teal-700 font-semibold"
+            : "text-amber-700 font-semibold";
+
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td class="py-2.5 pr-3">
+            <div class="font-medium text-slate-800 text-xs sm:text-sm">${def.label}</div>
+          </td>
+          <td class="py-2.5 px-2">
+            <input type="number" data-side="base" data-key="${def.key}"
+              value="${bVal}" min="${def.min}" max="${def.max}" step="${def.step}"
+              class="param-input w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-mono text-slate-700 focus:bg-white focus:border-teal-600 focus:outline-none" />
+          </td>
+          <td class="py-2.5 px-2">
+            <input type="number" data-side="mod" data-key="${def.key}"
+              value="${mVal}" min="${def.min}" max="${def.max}" step="${def.step}"
+              class="param-input w-full rounded-lg border border-teal-200 bg-teal-50/40 px-2 py-1.5 text-xs font-mono text-slate-900 focus:bg-white focus:border-teal-700 focus:outline-none" />
+          </td>
+          <td class="py-2.5 pl-2 text-right font-mono text-xs ${diffClass}">
+            ${ratio.toFixed(2)}×${def.key === "bwFactor" ? ` (SNR ${(1 / Math.sqrt(Math.max(0.01, ratio)) * 100).toFixed(0)}%)` : ""}
+          </td>
+        `;
+        tbody.appendChild(tr);
+      }
+
+      // イベント登録
+      tbody.querySelectorAll(".param-input").forEach((input) => {
+        input.addEventListener("change", (e) => {
+          const side = e.target.dataset.side;
+          const key = e.target.dataset.key;
+          const def = PARAM_DEFS.find((d) => d.key === key);
+          let val = parseFloat(e.target.value);
+          if (Number.isNaN(val)) val = def.min;
+          val = Math.max(def.min, Math.min(def.max, val));
+          state[side][key] = val;
+          updateAll();
+        });
+      });
+    }
+
+    /**
+     * KPI・内訳・提案カード更新
+     */
+    function updateKPIsAndSuggestions(metrics) {
+      const fmtPct = (v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`;
+
+      // SNR
+      const snrPctEl = document.getElementById("kpi-snr-pct");
+      const snrRatioEl = document.getElementById("kpi-snr-ratio");
+      const snrBadge = document.getElementById("badge-snr");
+      const snrBar = document.getElementById("bar-snr");
+
+      snrPctEl.textContent = fmtPct(metrics.snrPct);
+      snrRatioEl.textContent = `(${metrics.snrRatio.toFixed(2)}×)`;
+      snrBar.style.width = `${Math.max(2, Math.min(100, (metrics.snrRatio / 1.5) * 100))}%`;
+
+      if (metrics.snrPct >= 5) {
+        snrBadge.textContent = "SNR向上";
+        snrBadge.className = "px-2.5 py-0.5 text-xs font-semibold rounded-full bg-teal-50 text-teal-800";
+        snrBar.className = "h-full rounded-full bg-teal-600 transition-all duration-300";
+      } else if (metrics.snrPct >= -10) {
+        snrBadge.textContent = "ほぼ維持";
+        snrBadge.className = "px-2.5 py-0.5 text-xs font-semibold rounded-full bg-slate-100 text-slate-700";
+        snrBar.className = "h-full rounded-full bg-slate-600 transition-all duration-300";
+      } else {
+        snrBadge.textContent = "SNR低下注意";
+        snrBadge.className = "px-2.5 py-0.5 text-xs font-semibold rounded-full bg-rose-50 text-rose-700";
+        snrBar.className = "h-full rounded-full bg-rose-500 transition-all duration-300";
+      }
+
+      // 時間
+      const timePctEl = document.getElementById("kpi-time-pct");
+      const timeRatioEl = document.getElementById("kpi-time-ratio");
+      const timeBadge = document.getElementById("badge-time");
+      const timeBar = document.getElementById("bar-time");
+
+      timePctEl.textContent = fmtPct(metrics.timePct);
+      timeRatioEl.textContent = `(${metrics.timeRatio.toFixed(2)}×)`;
+      timeBar.style.width = `${Math.max(2, Math.min(100, (metrics.timeRatio / 2.0) * 100))}%`;
+
+      if (metrics.timePct <= -10) {
+        timeBadge.textContent = "高速化達成";
+        timeBadge.className = "px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-50 text-emerald-800";
+        timeBar.className = "h-full rounded-full bg-emerald-600 transition-all duration-300";
+      } else if (metrics.timePct <= 5) {
+        timeBadge.textContent = "ほぼ同等";
+        timeBadge.className = "px-2.5 py-0.5 text-xs font-semibold rounded-full bg-slate-100 text-slate-700";
+        timeBar.className = "h-full rounded-full bg-slate-700 transition-all duration-300";
+      } else {
+        timeBadge.textContent = "延長";
+        timeBadge.className = "px-2.5 py-0.5 text-xs font-semibold rounded-full bg-amber-50 text-amber-800";
+        timeBar.className = "h-full rounded-full bg-amber-500 transition-all duration-300";
+      }
+
+      // 効率
+      const effPctEl = document.getElementById("kpi-eff-pct");
+      const effRatioEl = document.getElementById("kpi-eff-ratio");
+      const effBadge = document.getElementById("badge-eff");
+      effPctEl.textContent = fmtPct(metrics.effPct);
+      effRatioEl.textContent = `(${metrics.effRatio.toFixed(2)}×)`;
+      if (metrics.effPct >= 5) {
+        effBadge.textContent = "効率向上";
+        effBadge.className = "px-2.5 py-0.5 text-xs font-semibold rounded-full bg-teal-50 text-teal-800";
+      } else if (metrics.effPct >= -5) {
+        effBadge.textContent = "基準 100% 付近";
+        effBadge.className = "px-2.5 py-0.5 text-xs font-semibold rounded-full bg-slate-100 text-slate-700";
+      } else {
+        effBadge.textContent = "効率低下";
+        effBadge.className = "px-2.5 py-0.5 text-xs font-semibold rounded-full bg-amber-50 text-amber-800";
+      }
+
+      document.getElementById("kpi-voxel-pct").textContent = `Voxel: ${fmtPct((metrics.voxelRatio - 1) * 100)}`;
+      document.getElementById("kpi-csd-summary").textContent =
+        `CSD: ${metrics.csdBasePx.toFixed(1)}→${metrics.csdModPx.toFixed(2)}px (${state.csdB0.toFixed(1)}T)`;
+      document.getElementById("factor-t1").textContent = `${metrics.t1Ratio.toFixed(2)}×`;
+      const t1DetailEl = document.getElementById("factor-t1-detail");
+      if (state.t1Corr) {
+        const modeLabel = state.fT1Mode === "gre" ? `GRE(α=${state.alphaDeg}°)` : "SE/FSE";
+        t1DetailEl.textContent = `${modeLabel}: ${metrics.fT1Base.toFixed(3)} → ${metrics.fT1Mod.toFixed(3)}`;
+      } else {
+        t1DetailEl.textContent = `${state.fT1Mode === "gre" ? "GRE" : "SE/FSE"}: OFF (1.000)`;
+      }
+      document.getElementById("factor-cs").textContent = `${metrics.chemShiftRatio.toFixed(2)}×`;
+      document.getElementById("factor-cs-detail").textContent =
+        `${metrics.csdBasePx.toFixed(1)}→${metrics.csdModPx.toFixed(2)}px (${Math.round(metrics.fatWaterHz)}Hz)`;
+      document.getElementById("factor-eff").textContent = `${metrics.effRatio.toFixed(2)}×`;
+      document.getElementById("factor-eff-detail").textContent = `${fmtPct(metrics.effPct)} vs 基準`;
+      document.getElementById("factor-tacq").textContent = `${metrics.tacqRatio.toFixed(2)}× (√${metrics.tacqSqrtRatio.toFixed(2)}×)`;
+<!-- ... existing ... -->
+      const lines = asMarkdown
+        ? [
+            "### MRI SNR & Scan Time 概算結果",
+            `- **SNR相対変化率**: ${fmtPct(metrics.snrPct)} (${metrics.snrRatio.toFixed(2)}×)`,
+            `- **Tacq / 撮影時間相対変化率**: ${fmtPct(metrics.timePct)} (${metrics.tacqRatio.toFixed(2)}×, √Tacq比 ${metrics.tacqSqrtRatio.toFixed(2)}×)`,
+            `- **SNR効率 (SNR/√T_scan)**: ${fmtPct(metrics.effPct)} (${metrics.effRatio.toFixed(2)}×)`,
+            `- **f(T1) 補正**: ${state.t1Corr ? `${fT1Formula} / 比 ${metrics.t1Ratio.toFixed(2)}× (${metrics.fT1Base.toFixed(3)} → ${metrics.fT1Mod.toFixed(3)})` : "OFF (1.00×)"}`,
+            `- **rBW倍率比**: ${rbwRatio.toFixed(2)}× (SNR寄与 ${metrics.bwRatio.toFixed(2)}× / TR短縮目安 ${metrics.rbwTrRatio.toFixed(2)}× / CSD比 ${metrics.chemShiftRatio.toFixed(2)}×, ${metrics.csdBasePx.toFixed(1)}→${metrics.csdModPx.toFixed(2)}px @ ${state.csdB0.toFixed(1)}T / ~${Math.round(metrics.fatWaterHz)}Hz)`,
+            "",
+            "| パラメータ | 基準 (Base) | 調整後 (Mod) |",
+            "|---|---:|---:|",
+            ...PARAM_DEFS.map((d) => `| ${d.label} | ${state.base[d.key]} | ${state.mod[d.key]} |`)
+          ]
+        : [
+            "MRI SNR & Scan Time 概算結果",
+            `SNR相対変化率: ${fmtPct(metrics.snrPct)} (${metrics.snrRatio.toFixed(2)}x)`,
+            `Tacq/撮影時間相対変化率: ${fmtPct(metrics.timePct)} (${metrics.tacqRatio.toFixed(2)}x, sqrt(Tacq)比 ${metrics.tacqSqrtRatio.toFixed(2)}x)`,
+            `SNR効率 (SNR/sqrt(T_scan)): ${fmtPct(metrics.effPct)} (${metrics.effRatio.toFixed(2)}x)`,
+            `f(T1)補正: ${state.t1Corr ? `${fT1Formula} / ${metrics.t1Ratio.toFixed(2)}x (${metrics.fT1Base.toFixed(3)} -> ${metrics.fT1Mod.toFixed(3)})` : "OFF (1.00x)"}`,
+            `rBW倍率比: ${rbwRatio.toFixed(2)}x (SNR寄与 ${metrics.bwRatio.toFixed(2)}x, TR短縮目安 ${metrics.rbwTrRatio.toFixed(2)}x, CSD比 ${metrics.chemShiftRatio.toFixed(2)}x, ${metrics.csdBasePx.toFixed(1)}->${metrics.csdModPx.toFixed(2)}px @ ${state.csdB0.toFixed(1)}T / ~${Math.round(metrics.fatWaterHz)}Hz)`,
+            ...PARAM_DEFS.map((d) => `${d.label}: ${state.base[d.key]} -> ${state.mod[d.key]}`)
+          ];
+      return lines.join("\n");
+    }
+
+    function updateAll() {
+      const metrics = computeMetrics(state.base, state.mod, {
+        t1Corr: state.t1Corr,
+        t1Ms: state.t1Ms,
+        fT1Mode: state.fT1Mode,
+        alphaDeg: state.alphaDeg,
+        rbwTrAssist: state.rbwTrAssist,
+        csdB0: state.csdB0,
+        csdBasePx: state.csdBasePx
+      });
+      renderParamTable();
+      updateKPIsAndSuggestions(metrics);
+      drawChart(metrics);
+    }
+
+    // 初期化イベント
+    document.addEventListener("DOMContentLoaded", () => {
+      // プリセット
+      document.querySelectorAll(".preset-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const key = btn.dataset.preset;
+          const p = PRESETS[key];
+          if (!p) return;
+          state.base = { ...p.base };
+          state.mod = { ...p.mod };
+          document.querySelectorAll(".preset-btn").forEach((b) => b.classList.remove("border-teal-700", "bg-teal-50", "text-teal-800"));
+          btn.classList.add("border-teal-700", "bg-teal-50", "text-teal-800");
+          updateAll();
+        });
+      });
+
+      // T1飽和補正
+      const optT1 = document.getElementById("opt-t1-corr");
+      const t1Ctrl = document.getElementById("t1-control");
+      const inputT1 = document.getElementById("input-t1");
+      const valT1 = document.getElementById("val-t1");
+
+      optT1.addEventListener("change", () => {
+        state.t1Corr = optT1.checked;
+        t1Ctrl.classList.toggle("opacity-50", !state.t1Corr);
+        t1Ctrl.classList.toggle("pointer-events-none", !state.t1Corr);
+        updateAll();
+      });
+
+      inputT1.addEventListener("input", () => {
+        state.t1Ms = parseInt(inputT1.value, 10);
+        valT1.textContent = `${state.t1Ms}ms`;
+        updateAll();
+      });
+
+      const fT1ModeEl = document.getElementById("f-t1-mode");
+      const alphaInputEl = document.getElementById("input-alpha");
+      fT1ModeEl.addEventListener("change", () => {
+        state.fT1Mode = fT1ModeEl.value;
+        updateAll();
+      });
+      alphaInputEl.addEventListener("change", () => {
+        const val = parseFloat(alphaInputEl.value);
+        state.alphaDeg = Number.isNaN(val) ? 30 : Math.max(5, Math.min(120, val));
+        alphaInputEl.value = state.alphaDeg;
+        updateAll();
+      });
+
+      // rBW→TR短縮目安反映
+      const optRbwTr = document.getElementById("opt-rbw-tr");
+      optRbwTr.addEventListener("change", () => {
+        state.rbwTrAssist = optRbwTr.checked;
+        updateAll();
+      });
+
+      // CSD目安（B0 / 基準シフトpx）
+      const csdB0El = document.getElementById("csd-b0");
+      const csdBasePxEl = document.getElementById("csd-base-px");
+      csdB0El.addEventListener("change", () => {
+        state.csdB0 = parseFloat(csdB0El.value) || 1.5;
+        updateAll();
+      });
+      csdBasePxEl.addEventListener("change", () => {
+        const val = parseFloat(csdBasePxEl.value);
+        state.csdBasePx = Number.isNaN(val) ? 1.5 : Math.max(0.2, Math.min(10, val));
+        csdBasePxEl.value = state.csdBasePx;
+        updateAll();
+      });
+
+      // 基準に戻す / 同期 / コピー
+      document.getElementById("btn-reset").addEventListener("click", () => {
+        state.mod = { ...state.base };
+        updateAll();
+      });
+
+      document.getElementById("btn-sync-base").addEventListener("click", () => {
+        state.base = { ...state.mod };
+        updateAll();
+      });
+
+      document.getElementById("btn-copy-md").addEventListener("click", () => {
+        const metrics = computeMetrics(state.base, state.mod, {
+          t1Corr: state.t1Corr, t1Ms: state.t1Ms, fT1Mode: state.fT1Mode, alphaDeg: state.alphaDeg, rbwTrAssist: state.rbwTrAssist, csdB0: state.csdB0, csdBasePx: state.csdBasePx
+        });
+        copyText(formatExport(metrics, true), "Markdown");
+      });
+
+      document.getElementById("btn-copy-txt").addEventListener("click", () => {
+        const metrics = computeMetrics(state.base, state.mod, {
+          t1Corr: state.t1Corr, t1Ms: state.t1Ms, fT1Mode: state.fT1Mode, alphaDeg: state.alphaDeg, rbwTrAssist: state.rbwTrAssist, csdB0: state.csdB0, csdBasePx: state.csdBasePx
+        });
+        copyText(formatExport(metrics, false), "テキスト");
+      });
+
+      // リサイズ追従
+      window.addEventListener("resize", () => {
+        const metrics = computeMetrics(state.base, state.mod, {
+          t1Corr: state.t1Corr, t1Ms: state.t1Ms, fT1Mode: state.fT1Mode, alphaDeg: state.alphaDeg, rbwTrAssist: state.rbwTrAssist, csdB0: state.csdB0, csdBasePx: state.csdBasePx
+        });
+        drawChart(metrics);
+      });
+
+      // 初期プリセットハイライト＆描画
+      document.querySelector('[data-preset="brain_t2"]').classList.add("border-teal-700", "bg-teal-50", "text-teal-800");
+      updateAll();
+    });
+  </script>
+</body>
+</html>
