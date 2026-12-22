@@ -1,0 +1,699 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MRI SNR・撮像時間 相対変化シミュレーター</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --card: #1e293b;
+    --card-2: #243248;
+    --border: #334155;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --accent-2: #818cf8;
+    --good: #34d399;
+    --warn: #fbbf24;
+    --bad: #f87171;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 16px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+  }
+  .container { max-width: 1120px; margin: 0 auto; }
+  h1 { font-size: 1.4rem; margin: 0 0 4px; color: #fff; }
+  .subtitle { font-size: 0.85rem; color: var(--muted); margin-bottom: 16px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 14px;
+  }
+  .card h2 {
+    font-size: 1rem;
+    margin: 0 0 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .grid-kpi {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .kpi {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px 14px;
+  }
+  .kpi .label { font-size: 0.78rem; color: var(--muted); margin-bottom: 4px; }
+  .kpi .val { font-size: 1.65rem; font-weight: 700; color: #fff; }
+  .kpi .sub { font-size: 0.78rem; color: var(--muted); margin-top: 2px; }
+  .badge {
+    display: inline-block;
+    font-size: 0.72rem;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-weight: 600;
+    margin-left: 6px;
+  }
+  .badge-good { background: rgba(52,211,153,0.18); color: var(--good); }
+  .badge-warn { background: rgba(251,191,36,0.18); color: var(--warn); }
+  .badge-bad  { background: rgba(248,113,113,0.18); color: var(--bad); }
+
+  .presets-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+  button {
+    background: var(--card-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 7px 12px;
+    font-size: 0.82rem;
+    cursor: pointer;
+    transition: 0.15s;
+  }
+  button:hover { border-color: var(--accent); background: #2c3d57; }
+  button.primary {
+    background: var(--accent);
+    color: #0b1120;
+    border-color: var(--accent);
+    font-weight: 600;
+  }
+  button.primary:hover { opacity: 0.9; }
+  button.danger { color: var(--bad); border-color: rgba(248,113,113,0.4); }
+  input[type="text"], input[type="number"], select {
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 8px;
+    font-size: 0.85rem;
+  }
+  input[type="number"] { width: 88px; }
+  input[type="range"] { width: 100%; accent-color: var(--accent); }
+
+  .param-table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+  .param-table th, .param-table td {
+    padding: 8px 6px;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+    vertical-align: middle;
+  }
+  .param-table th { color: var(--muted); font-weight: 600; font-size: 0.78rem; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+  .bar-row { margin-bottom: 10px; }
+  .bar-head { display: flex; justify-content: space-between; font-size: 0.8rem; margin-bottom: 4px; }
+  .bar-bg { height: 10px; background: var(--bg); border-radius: 999px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 999px; transition: width 0.2s; }
+  .formula-box {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 0.82rem;
+    margin-bottom: 8px;
+  }
+  .custom-list { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .custom-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 4px 6px 4px 10px;
+    font-size: 0.8rem;
+  }
+  .custom-chip button { padding: 2px 6px; font-size: 0.74rem; }
+  .tip-list { margin: 0; padding-left: 18px; font-size: 0.84rem; color: #e2e8f0; }
+  .tip-list li { margin-bottom: 5px; }
+  .table-wrap { overflow-x: auto; }
+  .small { font-size: 0.76rem; color: var(--muted); }
+  .switch-row { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; font-size: 0.82rem; }
+  .switch-row label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+  .copy-status { font-size: 0.78rem; color: var(--good); margin-left: 8px; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>MRI SNR・撮像時間 相対変化シミュレーター</h1>
+  <div class="subtitle">基準（100%）に対するSNR・撮像時間・SNR効率・化学シフト変位を概算する単一HTMLツール（rBW Hz/pixel併記・位相オーバーサンプリング・カスタムプリセット保存対応）</div>
+
+  <!-- KPI Cards -->
+  <div class="grid-kpi">
+    <div class="kpi">
+      <div class="label">相対 SNR（基準=100%）</div>
+      <div class="val" id="kpiSnr">100.0%</div>
+      <div class="sub" id="kpiSnrSub">倍率: 1.00x</div>
+    </div>
+    <div class="kpi">
+      <div class="label">相対 撮像時間 Tacq（基準=100%）</div>
+      <div class="val" id="kpiTime">100.0%</div>
+      <div class="sub" id="kpiTimeSub">倍率: 1.00x</div>
+    </div>
+    <div class="kpi">
+      <div class="label">SNR効率（SNR / √Tacq）</div>
+      <div class="val" id="kpiEff">100.0%</div>
+      <div class="sub" id="kpiEffSub">基準と同等</div>
+    </div>
+    <div class="kpi">
+      <div class="label">化学シフト変位（水-脂肪）</div>
+      <div class="val" id="kpiCsd">1.10 px</div>
+      <div class="sub" id="kpiCsdSub">1.5T (220 Hz) / 200 Hz/px</div>
+    </div>
+  </div>
+
+  <!-- Presets & Custom Save -->
+  <div class="card">
+    <h2>
+      <span>プリセット &amp; カスタム登録（端末内に自動保存）</span>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button id="btnExportJson">JSON書き出し</button>
+        <button id="btnImportJson">JSON読み込み</button>
+        <input type="file" id="fileImportJson" accept=".json" style="display:none;">
+      </div>
+    </h2>
+    <div class="presets-row" style="margin-bottom:10px;">
+      <span class="small">標準:</span>
+      <button data-preset="reset">すべて基準(100%)</button>
+      <button data-preset="highRes">高分解能化</button>
+      <button data-preset="fastR2">高速化 (R=2)</button>
+      <button data-preset="bwUp">rBW 2倍（化学シフト低減）</button>
+      <button data-preset="nexHalf">NEX半減 + スライス厚UP</button>
+    </div>
+    <div class="presets-row">
+      <input type="text" id="customName" placeholder="プリセット名 (例: 頭部T2_基準)" style="min-width:210px;">
+      <button class="primary" id="btnSavePreset">現在の設定を保存</button>
+    </div>
+    <div class="custom-list" id="customPresetList"></div>
+  </div>
+
+  <!-- Parameters Table -->
+  <div class="card">
+    <h2>
+      <span>撮像パラメータ設定（基準 vs 変更後）</span>
+      <div class="switch-row">
+        <label><input type="checkbox" id="optT1" checked> f(T1) 飽和補正</label>
+        <label>シーケンス:
+          <select id="seqMode">
+            <option value="SE">SE / FSE (90°)</option>
+            <option value="GRE">GRE (Ernst角近似)</option>
+          </select>
+        </label>
+        <label>静磁場:
+          <select id="b0Field">
+            <option value="1.5">1.5T (220 Hz)</option>
+            <option value="3.0">3.0T (440 Hz)</option>
+          </select>
+        </label>
+        <label>組織T1(ms): <input type="number" id="t1Ms" value="900" min="100" max="4000" step="50" style="width:72px;"></label>
+        <label id="faWrap" style="display:none;">FA(°): <input type="number" id="faDeg" value="15" min="1" max="90" step="1" style="width:56px;"></label>
+      </div>
+    </h2>
+
+    <div class="table-wrap">
+      <table class="param-table">
+        <thead>
+          <tr>
+            <th>パラメータ</th>
+            <th>基準値</th>
+            <th>変更後</th>
+            <th>比率 / 状態</th>
+            <th style="min-width:150px;">スライダー調整</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>FOV x (mm)</td>
+            <td><input type="number" id="bFovX" value="220" min="50" max="500"></td>
+            <td><input type="number" id="nFovX" value="220" min="50" max="500"></td>
+            <td class="mono" id="rFovX">1.00x</td>
+            <td><input type="range" id="sFovX" min="50" max="500" value="220"></td>
+          </tr>
+          <tr>
+            <td>FOV y (mm)</td>
+            <td><input type="number" id="bFovY" value="220" min="50" max="500"></td>
+            <td><input type="number" id="nFovY" value="220" min="50" max="500"></td>
+            <td class="mono" id="rFovY">1.00x</td>
+            <td><input type="range" id="sFovY" min="50" max="500" value="220"></td>
+          </tr>
+          <tr>
+            <td>スライス厚 Δz (mm)</td>
+            <td><input type="number" id="bThick" value="5.0" min="0.5" max="15" step="0.1"></td>
+            <td><input type="number" id="nThick" value="5.0" min="0.5" max="15" step="0.1"></td>
+            <td class="mono" id="rThick">1.00x</td>
+            <td><input type="range" id="sThick" min="0.5" max="15" step="0.1" value="5.0"></td>
+          </tr>
+          <tr>
+            <td>Matrix x (Freq)</td>
+            <td><input type="number" id="bNx" value="256" min="64" max="1024" step="16"></td>
+            <td><input type="number" id="nNx" value="256" min="64" max="1024" step="16"></td>
+            <td class="mono" id="rNx">1.00x</td>
+            <td><input type="range" id="sNx" min="64" max="1024" step="16" value="256"></td>
+          </tr>
+          <tr>
+            <td>Matrix y (Phase)</td>
+            <td><input type="number" id="bNy" value="256" min="64" max="1024" step="16"></td>
+            <td><input type="number" id="nNy" value="256" min="64" max="1024" step="16"></td>
+            <td class="mono" id="rNy">1.00x</td>
+            <td><input type="range" id="sNy" min="64" max="1024" step="16" value="256"></td>
+          </tr>
+          <tr>
+            <td>加算回数 NEX / NSA</td>
+            <td><input type="number" id="bNex" value="1.0" min="0.5" max="8" step="0.5"></td>
+            <td><input type="number" id="nNex" value="1.0" min="0.5" max="8" step="0.5"></td>
+            <td class="mono" id="rNex">1.00x</td>
+            <td><input type="range" id="sNex" min="0.5" max="8" step="0.5" value="1.0"></td>
+          </tr>
+          <tr>
+            <td>TR (ms)</td>
+            <td><input type="number" id="bTr" value="4000" min="5" max="10000" step="10"></td>
+            <td><input type="number" id="nTr" value="4000" min="5" max="10000" step="10"></td>
+            <td class="mono" id="rTr">1.00x</td>
+            <td><input type="range" id="sTr" min="5" max="10000" step="10" value="4000"></td>
+          </tr>
+          <tr>
+            <td>並列撮像 R factor</td>
+            <td><input type="number" id="bR" value="1.0" min="1.0" max="6.0" step="0.1"></td>
+            <td><input type="number" id="nR" value="1.0" min="1.0" max="6.0" step="0.1"></td>
+            <td class="mono" id="rR">1.00x</td>
+            <td><input type="range" id="sR" min="1.0" max="6.0" step="0.1" value="1.0"></td>
+          </tr>
+          <tr>
+            <td>g-factor (目安)</td>
+            <td><input type="number" id="bG" value="1.00" min="1.00" max="2.50" step="0.05"></td>
+            <td><input type="number" id="nG" value="1.00" min="1.00" max="2.50" step="0.05"></td>
+            <td class="mono" id="rG">1.00x</td>
+            <td><input type="range" id="sG" min="1.00" max="2.50" step="0.05" value="1.00"></td>
+          </tr>
+          <tr>
+            <td>
+              受信バンド幅 rBW<br>
+              <span class="small">Hz/pixel (倍率連動)</span>
+            </td>
+            <td><input type="number" id="bBw" value="200" min="30" max="1500" step="5"></td>
+            <td><input type="number" id="nBw" value="200" min="30" max="1500" step="5"></td>
+            <td class="mono" id="rBw">1.00x</td>
+            <td><input type="range" id="sBw" min="0.25" max="4.0" step="0.05" value="1.0"></td>
+          </tr>
+          <tr>
+            <td>
+              位相オーバーサンプリング<br>
+              <span class="small">倍率 (例: 1.0 = OFF, 1.5 = +50%)</span>
+            </td>
+            <td><input type="number" id="bOs" value="1.00" min="1.00" max="2.00" step="0.05"></td>
+            <td><input type="number" id="nOs" value="1.00" min="1.00" max="2.00" step="0.05"></td>
+            <td class="mono" id="rOs">1.00x</td>
+            <td><input type="range" id="sOs" min="1.00" max="2.00" step="0.05" value="1.00"></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Visual Breakdown & Suggestions -->
+  <div class="two-col">
+    <div class="card">
+      <h2>寄与内訳（基準比 %）</h2>
+      <div class="bar-row">
+        <div class="bar-head"><span>ボクセル体積 (Δx·Δy·Δz)</span><span class="mono" id="brkVol">100.0%</span></div>
+        <div class="bar-bg"><div class="bar-fill" id="barVol" style="width:50%;background:var(--accent);"></div></div>
+      </div>
+      <div class="bar-row">
+        <div class="bar-head"><span>√(NEX / rBW)</span><span class="mono" id="brkNexBw">100.0%</span></div>
+        <div class="bar-bg"><div class="bar-fill" id="barNexBw" style="width:50%;background:#60a5fa;"></div></div>
+      </div>
+      <div class="bar-row">
+        <div class="bar-head"><span>√(Nx · Ny)（サンプリング）</span><span class="mono" id="brkMat">100.0%</span></div>
+        <div class="bar-bg"><div class="bar-fill" id="barMat" style="width:50%;background:var(--accent-2);"></div></div>
+      </div>
+      <div class="bar-row">
+        <div class="bar-head"><span>1 / (g · √R)（並列撮像）</span><span class="mono" id="brkPi">100.0%</span></div>
+        <div class="bar-bg"><div class="bar-fill" id="barPi" style="width:50%;background:var(--warn);"></div></div>
+      </div>
+      <div class="bar-row">
+        <div class="bar-head"><span>f(T1)（縦磁化回復係数）</span><span class="mono" id="brkT1">100.0%</span></div>
+        <div class="bar-bg"><div class="bar-fill" id="barT1" style="width:50%;background:var(--good);"></div></div>
+      </div>
+      <div style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <button class="primary" id="btnCopyMd">結果をMarkdownでコピー</button>
+        <button id="btnCopyTxt">テキストでコピー</button>
+        <span class="copy-status" id="copyStatus"></span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>SNR担保・高速化のヒント</h2>
+      <ul class="tip-list" id="tipsList"></ul>
+    </div>
+  </div>
+
+  <!-- Formula Reference -->
+  <div class="card">
+    <h2>計算理論・数式リファレンス</h2>
+    <div class="formula-box">
+      <strong>古典的SNR比例則（基準に対する相対値）：</strong><br>
+      <span class="mono">SNR ∝ (Δx · Δy · Δz) · √(Nx · Ny · NEX / rBW) · (1 / (g · √R)) · f(T1)</span><br>
+      <span class="small">※FOV固定で Matrix y（Ny）だけを増やすと、Δy = FOVy / Ny（1/Ny）と √Ny の積で <strong>1/√Ny</strong> になります。</span>
+    </div>
+    <div class="formula-box">
+      <strong>実撮像時間（Tacq）と SNR効率（位相オーバーサンプリング Os 反映）：</strong><br>
+      <span class="mono">Tacq ∝ TR · Ny · Os · NEX / R</span>　／　<span class="mono">SNR効率 = SNR / √Tacq</span><br>
+      <span class="small">※同一FOV・同一NyでOsを増やすと折り返しを抑えつつTacqが延びるため、SNR効率（SNR/√Tacq）は低下します。</span>
+    </div>
+    <div class="formula-box">
+      <strong>T1飽和係数 f(T1)（E1 = exp(-TR / T1)）：</strong><br>
+      ・SE / FSE (90°)：<span class="mono">f(T1) = 1 - E1</span><br>
+      ・GRE (Ernst角近似)：<span class="mono">f(T1) = ((1 - E1) · sin α) / (1 - E1 · cos α)</span>
+    </div>
+    <div class="formula-box">
+      <strong>化学シフト変位（水-脂肪、周波数方向）：</strong><br>
+      <span class="mono">Δpix = Δf / rBW(Hz/pixel)</span>（1.5T: Δf ≈ 220 Hz, 3.0T: Δf ≈ 440 Hz）
+    </div>
+    <div class="small">
+      ※実機では、Echo Train Length (ETL)、部分フーリエ、脂肪抑制・同期のオーバーヘッド、コイル感度分布、ディープラーニング再構成（DLR）やフィルタ処理の影響で理論値とズレが生じます。
+    </div>
+  </div>
+</div>
+
+<script>
+const FIELDS = ['FovX','FovY','Thick','Nx','Ny','Nex','Tr','R','G','Bw','Os'];
+const STORAGE_KEY = 'mri_snr_sim_custom_presets_v1';
+
+const el = id => document.getElementById(id);
+
+function getParams(prefix) {
+  const o = {};
+  FIELDS.forEach(f => { o[f] = parseFloat(el(prefix + f).value) || 0; });
+  return o;
+}
+
+function setParams(prefix, obj) {
+  FIELDS.forEach(f => {
+    if (obj[f] !== undefined) el(prefix + f).value = obj[f];
+  });
+}
+
+function syncSlidersFromNew() {
+  FIELDS.forEach(f => {
+    if (f === 'Bw') {
+      const bBw = parseFloat(el('bBw').value) || 200;
+      const nBw = parseFloat(el('nBw').value) || 200;
+      el('sBw').value = Math.min(4, Math.max(0.25, nBw / bBw)).toFixed(2);
+    } else {
+      el('s' + f).value = el('n' + f).value;
+    }
+  });
+}
+
+function fT1(tr, t1, mode, faDeg) {
+  if (tr <= 0 || t1 <= 0) return 1;
+  const e1 = Math.exp(-tr / t1);
+  if (mode === 'GRE') {
+    const a = (faDeg * Math.PI) / 180;
+    return ((1 - e1) * Math.sin(a)) / Math.max(1e-6, 1 - e1 * Math.cos(a));
+  }
+  return 1 - e1;
+}
+
+function pct(r) { return (r * 100).toFixed(1) + '%'; }
+function barWidth(r) { return Math.min(100, Math.max(2, r * 50)) + '%'; }
+
+function compute() {
+  const b = getParams('b');
+  const n = getParams('n');
+  const useT1 = el('optT1').checked;
+  const mode = el('seqMode').value;
+  const t1 = parseFloat(el('t1Ms').value) || 900;
+  const fa = parseFloat(el('faDeg').value) || 15;
+  const b0 = el('b0Field').value;
+  const deltaF = b0 === '3.0' ? 440 : 220;
+
+  el('faWrap').style.display = mode === 'GRE' ? 'inline-flex' : 'none';
+
+  // Ratios display
+  FIELDS.forEach(f => {
+    const r = b[f] > 0 ? n[f] / b[f] : 1;
+    el('r' + f).textContent = r.toFixed(2) + 'x';
+  });
+
+  const bDx = b.FovX / b.Nx, bDy = b.FovY / b.Ny;
+  const nDx = n.FovX / n.Nx, nDy = n.FovY / n.Ny;
+  const rVol = (nDx * nDy * n.Thick) / (bDx * bDy * b.Thick);
+  const rMat = Math.sqrt((n.Nx * n.Ny) / (b.Nx * b.Ny));
+  const rNexBw = Math.sqrt((n.Nex / n.Bw) / (b.Nex / b.Bw));
+  const rPi = (b.G * Math.sqrt(b.R)) / (n.G * Math.sqrt(n.R));
+  const rT1 = useT1 ? fT1(n.Tr, t1, mode, fa) / Math.max(1e-6, fT1(b.Tr, t1, mode, fa)) : 1;
+
+  const rSnr = rVol * rMat * rNexBw * rPi * rT1;
+  const rTime = (n.Tr * n.Ny * n.Os * n.Nex / n.R) / (b.Tr * b.Ny * b.Os * b.Nex / b.R);
+  const rEff = rSnr / Math.sqrt(Math.max(1e-6, rTime));
+  const csd = deltaF / Math.max(1, n.Bw);
+
+  el('kpiSnr').textContent = pct(rSnr);
+  el('kpiSnrSub').textContent = `倍率: ${rSnr.toFixed(2)}x`;
+  el('kpiTime').textContent = pct(rTime);
+  el('kpiTimeSub').textContent = `倍率: ${rTime.toFixed(2)}x`;
+
+  let effBadge = '<span class="badge badge-warn">同等</span>';
+  if (rEff > 1.03) effBadge = '<span class="badge badge-good">効率UP</span>';
+  else if (rEff < 0.97) effBadge = '<span class="badge badge-bad">効率低下</span>';
+  el('kpiEff').innerHTML = pct(rEff) + effBadge;
+  el('kpiEffSub').textContent = `SNR / √Tacq = ${rEff.toFixed(2)}x`;
+
+  el('kpiCsd').textContent = `${csd.toFixed(2)} px`;
+  el('kpiCsdSub').textContent = `${b0}T (${deltaF} Hz) / ${n.Bw} Hz/px`;
+
+  // Breakdown
+  el('brkVol').textContent = pct(rVol); el('barVol').style.width = barWidth(rVol);
+  el('brkNexBw').textContent = pct(rNexBw); el('barNexBw').style.width = barWidth(rNexBw);
+  el('brkMat').textContent = pct(rMat); el('barMat').style.width = barWidth(rMat);
+  el('brkPi').textContent = pct(rPi); el('barPi').style.width = barWidth(rPi);
+  el('brkT1').textContent = pct(rT1); el('barT1').style.width = barWidth(rT1);
+
+  // Hints
+  const tips = [];
+  if (rSnr < 0.85) {
+    tips.push(`SNRが基準より ${((1 - rSnr) * 100).toFixed(0)}% 低下しています。rBWを少し下げるか、スライス厚・FOVの緩和で回収できます。`);
+  }
+  if (rTime > 1.15) {
+    tips.push(`撮像時間が ${((rTime - 1) * 100).toFixed(0)}% 増加しています。並列撮像（R）や Matrix y の見直しを検討してください。`);
+  }
+  if (csd >= 2.0) {
+    tips.push(`水-脂肪の化学シフトが ${csd.toFixed(2)} px と大きめです。rBWを上げると変位は減りますが、SNRとのトレードオフに注意してください。`);
+  }
+  if (n.Os > 1.0) {
+    tips.push(`位相オーバーサンプリング ${n.Os.toFixed(2)}x 有効中。折り返し対策になる一方、TacqとSNR効率（SNR/√Tacq）に影響します。`);
+  }
+  if (n.R >= 3.0) {
+    tips.push(`R=${n.R.toFixed(1)} では実機で g-factor が急上昇しやすいため、実際のノイズ分布は理論値より悪化する可能性があります。`);
+  }
+  if (tips.length === 0) {
+    tips.push('SNRと撮像時間のバランスは良好です。実機検証ではETLや脂肪抑制・同期待ちのオーバーヘッドも確認してください。');
+  }
+  el('tipsList').innerHTML = tips.map(t => `<li>${t}</li>`).join('');
+
+  return { b, n, rSnr, rTime, rEff, csd, b0, deltaF, rVol, rMat, rNexBw, rPi, rT1, mode, t1, fa, useT1 };
+}
+
+function bindInputs() {
+  FIELDS.forEach(f => {
+    el('b' + f).addEventListener('input', () => { syncSlidersFromNew(); compute(); });
+    el('n' + f).addEventListener('input', () => { syncSlidersFromNew(); compute(); });
+    el('s' + f).addEventListener('input', () => {
+      if (f === 'Bw') {
+        const bBw = parseFloat(el('bBw').value) || 200;
+        const mult = parseFloat(el('sBw').value) || 1;
+        el('nBw').value = Math.round(bBw * mult);
+      } else {
+        el('n' + f).value = el('s' + f).value;
+      }
+      compute();
+    });
+  });
+  ['optT1','seqMode','b0Field','t1Ms','faDeg'].forEach(id => { el(id).addEventListener('input', compute); el(id).addEventListener('change', compute); });
+}
+
+const BUILTIN_PRESETS = {
+  reset: () => {
+    setParams('n', getParams('b'));
+    syncSlidersFromNew();
+    compute();
+  },
+  highRes: () => {
+    const b = getParams('b');
+    setParams('n', { ...b, Nx: Math.min(1024, Math.round(b.Nx * 1.25 / 16) * 16), Ny: Math.min(1024, Math.round(b.Ny * 1.25 / 16) * 16), Thick: Math.max(0.5, +(b.Thick * 0.8).toFixed(1)) });
+    syncSlidersFromNew();
+    compute();
+  },
+  fastR2: () => {
+    const b = getParams('b');
+    setParams('n', { ...b, R: 2.0, G: 1.05 });
+    syncSlidersFromNew();
+    compute();
+  },
+  bwUp: () => {
+    const b = getParams('b');
+    setParams('n', { ...b, Bw: Math.round(b.Bw * 2) });
+    syncSlidersFromNew();
+    compute();
+  },
+  nexHalf: () => {
+    const b = getParams('b');
+    setParams('n', { ...b, Nex: Math.max(0.5, b.Nex * 0.5), Thick: +(b.Thick * 1.2).toFixed(1) });
+    syncSlidersFromNew();
+    compute();
+  }
+};
+
+document.querySelectorAll('[data-preset]').forEach(btn => {
+  btn.addEventListener('click', () => BUILTIN_PRESETS[btn.dataset.preset]());
+});
+
+// Custom presets (localStorage)
+function loadCustomPresets() {
+  try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); } catch { return []; }
+}
+function saveCustomPresets(list) {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(list)); } catch {}
+}
+function renderCustomPresets() {
+  const list = loadCustomPresets();
+  const wrap = el('customPresetList');
+  if (list.length === 0) {
+    wrap.innerHTML = '<span class="small">保存されたカスタムプリセットはまだありません。</span>';
+    return;
+  }
+  wrap.innerHTML = '';
+  list.forEach((item, idx) => {
+    const chip = document.createElement('div');
+    chip.className = 'custom-chip';
+    const applyBtn = document.createElement('button');
+    applyBtn.textContent = item.name;
+    applyBtn.addEventListener('click', () => {
+      setParams('b', item.b);
+      setParams('n', item.n);
+      if (item.meta) {
+        el('optT1').checked = !!item.meta.useT1;
+        el('seqMode').value = item.meta.mode || 'SE';
+        el('b0Field').value = item.meta.b0 || '1.5';
+        el('t1Ms').value = item.meta.t1 || 900;
+        el('faDeg').value = item.meta.fa || 15;
+      }
+      syncSlidersFromNew();
+      compute();
+    });
+    const delBtn = document.createElement('button');
+    delBtn.className = 'danger';
+    delBtn.textContent = '×';
+    delBtn.title = '削除';
+    delBtn.addEventListener('click', () => {
+      const next = loadCustomPresets();
+      next.splice(idx, 1);
+      saveCustomPresets(next);
+      renderCustomPresets();
+    });
+    chip.appendChild(applyBtn);
+    chip.appendChild(delBtn);
+    wrap.appendChild(chip);
+  });
+}
+
+el('btnSavePreset').addEventListener('click', () => {
+  const name = el('customName').value.trim();
+  if (!name) { alert('プリセット名を入力してください。'); return; }
+  const list = loadCustomPresets();
+  list.push({
+    name,
+    b: getParams('b'),
+    n: getParams('n'),
+    meta: {
+      useT1: el('optT1').checked,
+      mode: el('seqMode').value,
+      b0: el('b0Field').value,
+      t1: parseFloat(el('t1Ms').value) || 900,
+      fa: parseFloat(el('faDeg').value) || 15
+    }
+  });
+  saveCustomPresets(list);
+  el('customName').value = '';
+  renderCustomPresets();
+});
+
+el('btnExportJson').addEventListener('click', () => {
+  const data = JSON.stringify(loadCustomPresets(), null, 2);
+  const blob = new Blob([data], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'mri_snr_presets.json';
+  a.click();
+});
+
+el('btnImportJson').addEventListener('click', () => el('fileImportJson').click());
+el('fileImportJson').addEventListener('change', e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const parsed = JSON.parse(reader.result);
+      if (Array.isArray(parsed)) {
+        saveCustomPresets(parsed);
+        renderCustomPresets();
+      }
+    } catch { alert('JSONの読み込みに失敗しました。'); }
+  };
+  reader.readAsText(file);
+});
+
+function copyText(text) {
+  navigator.clipboard.writeText(text).then(() => {
+    el('copyStatus').textContent = 'コピーしました';
+    setTimeout(() => { el('copyStatus').textContent = ''; }, 1800);
+  });
+}
+
+el('btnCopyMd').addEventListener('click', () => {
+  const d = compute();
+  const md = [
+    '### MRI SNR・撮像時間 相対変化メモ',
+    `- **相対 SNR**: ${pct(d.rSnr)} (${d.rSnr.toFixed(2)}x)`,
+    `- **相対 撮像時間 (Tacq)**: ${pct(d.rTime)} (${d.rTime.toFixed(2)}x, Os: ${d.b.Os.toFixed(2)} → ${d.n.Os.toFixed(2)}x)`,
+    `- **SNR効率 (SNR/√Tacq)**: ${pct(d.rEff)} (${d.rEff.toFixed(2)}x)`,
+    `- **化学シフト変位 (${d.b0}T)**: ${d.csd.toFixed(2)} px (rBW: ${d.b.Bw} → ${d.n.Bw} Hz/pixel, ${(d.n.Bw/d.b.Bw).toFixed(2)}x)`,
+    `- **内訳**: 体積 ${pct(d.rVol)} / √(NxNy) ${pct(d.rMat)} / √(NEX/rBW) ${pct(d.rNexBw)} / 並列 ${pct(d.rPi)} / f(T1) ${pct(d.rT1)}`
+  ].join('\n');
+  copyText(md);
+});
+
+el('btnCopyTxt').addEventListener('click', () => {
+  const d = compute();
+  const txt = `SNR: ${pct(d.rSnr)} / Tacq: ${pct(d.rTime)} (Os:${d.n.Os.toFixed(2)}x) / SNR効率: ${pct(d.rEff)} / 化学シフト(${d.b0}T): ${d.csd.toFixed(2)}px / rBW: ${d.b.Bw}->${d.n.Bw} Hz/px`;
+  copyText(txt);
+});
+
+bindInputs();
+renderCustomPresets();
+syncSlidersFromNew();
+compute();
+</script>
+</body>
+</html>
